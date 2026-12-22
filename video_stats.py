@@ -3,115 +3,131 @@ import json
 import os
 from dotenv import load_dotenv
 
+
 load_dotenv(dotenv_path="./.env")
 
-API_KEY=os.getenv("API_KEY")
+API_KEY = os.getenv("API_KEY")
+BASE_URL = os.getenv("BASE_URL")
 
 MAX_RESULT = 50
 CHANNEL_HANDLE = "MrBeast"
 
 
-def get_playlist_id():
+def api_request(endpoint, params):
 
-    try:    
-        url = f"https://youtube.googleapis.com/youtube/v3/channels?part=contentDetails&forHandle={CHANNEL_HANDLE}&key={API_KEY}"
-        response = requests.get(url)
+    url = f"{BASE_URL}/{endpoint}"
 
-        response.raise_for_status()
+    params = {**params, "key": API_KEY}
 
-        data = response.json()
+    response = requests.get(
+        url,
+        params=params,
+        timeout=30
+    )
 
-        channel_items = data["items"][0]
-        channel_playlistId = channel_items["contentDetails"]["relatedPlaylists"]["uploads"]
+    response.raise_for_status()
 
-        print(channel_playlistId)
-        return channel_playlistId
-    
-    except requests.exceptions.RequestException as e:
-        raise e
+    return response.json()
 
 
 
+def batch_list(items, batch_size):
+
+    for i in range(0, len(items), batch_size):
+        yield items[i:i + batch_size]
 
 
-def get_video_id(playlistId):
+def get_playlist_id(channel_handle):
+
+    params = {
+        "part": "contentDetails",
+        "forHandle": channel_handle
+    }
+
+    data = api_request("channels", params)
+
+    items = data.get("items", [])
+
+    if not items:
+        raise ValueError(
+            f"Channel not found: {channel_handle}"
+        )
+
+    return items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+
+
+def get_video_id(playlist_id):
 
     video_ids = []
-    pageToken = None
-    
-    baseUrl = f"https://youtube.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults={MAX_RESULT}&playlistId={playlistId}&key={API_KEY}"
 
-    try:
+    params = {
+        "part": "contentDetails",
+        "maxResults": MAX_RESULT,
+        "playlistId": playlist_id
+    }
 
-        while True:
-            url = baseUrl
+    while True:
 
-            if pageToken:
-                url += f"&pageToken={pageToken}"
+        data = api_request("playlistItems", params)
 
-            response = requests.get(url)
-            response.raise_for_status()
-            data = response.json()
+        for item in data.get("items", []):
+            video_ids.append(
+                item["contentDetails"]["videoId"]
+            )
 
-            for item in data.get('items', []):
-                video_id = item['contentDetails']['videoId']
-                video_ids.append(video_id)
+        page_token = data.get("nextPageToken")
 
-            pageToken = data.get('nextPageToken')
+        if not page_token:
+            break
 
-            if not pageToken:
-                break
+        params["pageToken"] = page_token
 
-        return video_ids
-
-    except requests.exceptions.RequestException as e:
-        raise e
-
-
+    return video_ids
 
 
 def extract_video_data(video_ids):
+
     extracted_data = []
 
-    def batch_list(video_id_lst, batch_size):
-        for video_id in range(0, len(video_id_lst), batch_size):
-            yield video_id_lst[video_id: video_id + batch_size]
+    for batch in batch_list(video_ids, MAX_RESULT):
 
-    try:
-        for batch in batch_list(video_ids, MAX_RESULT):
-            video_ids_str = ",".join(batch)
+        params = {
+            "part": "contentDetails,snippet,statistics",
+            "id": ",".join(batch)
+        }
 
-            url = f"https://youtube.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,statistics&id={video_ids_str}&key={API_KEY}"
+        data = api_request("videos", params)
 
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
-            data = response.json()
+        for item in data.get("items", []):
 
-            for item in data.get('items', []):
-                video_id = item['id']
-                snippet = item['snippet']
-                contentDetails = item['contentDetails']
-                statistics = item['statistics']
+            snippet = item["snippet"]
+            content_details = item["contentDetails"]
+            statistics = item["statistics"]
 
-                video_data = {
-                    "video_id": video_id,
-                    "title": snippet['title'],
-                    "publishedAt": snippet['publishedAt'],
-                    "duration": contentDetails['duration'],
-                    "viewCount": statistics.get('viewCount', None),
-                    "likeCount": statistics.get('likeCount', None),
-                    "commentCount": statistics.get('commentCount', None),
-                }
+            video_data = {
+                "video_id": item["id"],
+                "title": snippet["title"],
+                "publishedAt": snippet["publishedAt"],
+                "duration": content_details["duration"],
+                "viewCount": statistics.get("viewCount"),
+                "likeCount": statistics.get("likeCount"),
+                "commentCount": statistics.get("commentCount")
+            }
 
-                extracted_data.append(video_data)
+            extracted_data.append(video_data)
 
-        return extracted_data
-
-    except requests.exceptions.RequestException as e:
-        raise e
+    return extracted_data
 
 
 if __name__ == "__main__":
-    video_ids = get_video_id(get_playlist_id())
 
-    extract_video_data(video_ids)
+    playlist_id = get_playlist_id(CHANNEL_HANDLE)
+
+    video_ids = get_video_id(playlist_id)
+
+    video_data = extract_video_data(video_ids)
+
+    print(f"Playlist ID: {playlist_id}")
+    print(f"Videos identified: {len(video_ids)}")
+    print(f"Videos extracted: {len(video_data)}")
+
