@@ -1,4 +1,6 @@
 import requests
+from datetime import date
+from pathlib import Path
 import json
 import os
 from dotenv import load_dotenv
@@ -8,6 +10,9 @@ load_dotenv(dotenv_path="./.env")
 
 API_KEY = os.getenv("API_KEY")
 BASE_URL = os.getenv("BASE_URL")
+STORAGE_PATH = Path(os.getenv("STORAGE_PATH", "./data"))
+STORAGE_PATH.mkdir(parents=True, exist_ok=True)
+FILE_PATH = STORAGE_PATH / f"YT_data_{date.today()}.json"
 
 MAX_RESULT = 50
 CHANNEL_HANDLE = "MrBeast"
@@ -119,15 +124,20 @@ def extract_video_data(video_ids):
     return extracted_data
 
 
+def save_to_json(data):
+
+    file_path = STORAGE_PATH / f"YT_data_{date.today()}.json"
+
+    with file_path.open("w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4, ensure_ascii=False)
+
+    return file_path
+
+
 if __name__ == "__main__":
 
     playlist_id = get_playlist_id(CHANNEL_HANDLE)
-
     video_ids = get_video_id(playlist_id)
-
     video_data = extract_video_data(video_ids)
-
-    print(f"Playlist ID: {playlist_id}")
-    print(f"Videos identified: {len(video_ids)}")
-    print(f"Videos extracted: {len(video_data)}")
+    save_to_json(video_data)
 
