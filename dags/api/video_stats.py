@@ -1,21 +1,26 @@
 import requests
-from datetime import date
-from pathlib import Path
 import json
 import os
-from dotenv import load_dotenv
+from datetime import date
+from pathlib import Path
+
+from airflow.decorators import task
+from airflow.models import Variable
 
 
-load_dotenv(dotenv_path="./.env")
-
-API_KEY = os.getenv("API_KEY")
-BASE_URL = os.getenv("BASE_URL")
-STORAGE_PATH = Path(os.getenv("STORAGE_PATH", "./data"))
-STORAGE_PATH.mkdir(parents=True, exist_ok=True)
-FILE_PATH = STORAGE_PATH / f"YT_data_{date.today()}.json"
+# Configuration
+API_KEY = Variable.get("API_KEY")
+BASE_URL = Variable.get("BASE_URL")
+CHANNEL_HANDLE = Variable.get("CHANNEL_HANDLE")
 
 MAX_RESULT = 50
-CHANNEL_HANDLE = "MrBeast"
+
+
+# Storage configuration
+STORAGE_PATH = Path(Variable.get("STORAGE_PATH"))
+STORAGE_PATH.mkdir(parents=True, exist_ok=True)
+
+FILE_PATH = STORAGE_PATH / f"YT_data_{date.today()}.json"
 
 
 def api_request(endpoint, params):
@@ -42,6 +47,7 @@ def batch_list(items, batch_size):
         yield items[i:i + batch_size]
 
 
+@task
 def get_playlist_id(channel_handle):
 
     params = {
@@ -60,7 +66,7 @@ def get_playlist_id(channel_handle):
 
     return items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
 
-
+@task
 def get_video_id(playlist_id):
 
     video_ids = []
@@ -89,7 +95,7 @@ def get_video_id(playlist_id):
 
     return video_ids
 
-
+@task
 def extract_video_data(video_ids):
 
     extracted_data = []
@@ -123,7 +129,7 @@ def extract_video_data(video_ids):
 
     return extracted_data
 
-
+@task
 def save_to_json(data):
 
     file_path = STORAGE_PATH / f"YT_data_{date.today()}.json"
@@ -131,8 +137,7 @@ def save_to_json(data):
     with file_path.open("w", encoding="utf-8") as file:
         json.dump(data, file, indent=4, ensure_ascii=False)
 
-    return file_path
-
+    return str(file_path)
 
 if __name__ == "__main__":
 
